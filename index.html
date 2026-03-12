@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>P(X > Y) для двух Beta — сравнение методов (MC 10K / MC 1K / Normal O(1))</title>
+  <script src="https://cdn.jsdelivr.net/npm/jstat@latest/dist/jstat.min.js"></script>
+  <style>
+    :root{
+      --bg0:#0b1020;
+      --bg1:#0f1730;
+      --card:#0f1a33;
+      --card2:#101e3b;
+      --stroke:#253255;
+      --stroke2:#2d3d66;
+      --text:#e7ecff;
+      --muted:#a8b2da;
+      --muted2:#7f8ab7;
+      --accent:#7c5cff;
+      --accent2:#35d0ff;
+      --good:#35d07f;
+      --warn:#ffcc66;
+      --bad:#ff5c8a;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+      --radius: 16px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+
+    *{ box-sizing: border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1200px 800px at 10% 0%, rgba(124,92,255,.25), transparent 60%),
+        radial-gradient(1000px 700px at 100% 20%, rgba(53,208,255,.18), transparent 55%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+    }
+
+    .wrap{
+      max-width: 1180px;
+      margin: 28px auto 44px;
+      padding: 0 18px;
+    }
+
+    header{
+      display:flex;
+      align-items:flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .title{
+      line-height: 1.1;
+    }
+    h1{
+      font-size: 22px;
+      margin:0;
+      letter-spacing: .2px;
+    }
+    .subtitle{
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      max-width: 70ch;
+    }
+
+    .badge{
+      font-size: 12px;
+      color: var(--muted);
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.04);
+      padding: 8px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: 420px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px){
+      .grid{ grid-template-columns: 1fr; }
+      header{ flex-direction: column; align-items: flex-start; }
+      .badge{ align-self: flex-start; }
+    }
+
+    .card{
+      background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px;
+    }
+    .card h2{
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 650;
+      letter-spacing: .3px;
+      text-transform: uppercase;
+    }
+
+    .inputs{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    label{
+      display:flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    input[type="number"]{
+      width: 100%;
+      padding: 10px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--stroke2);
+      background: rgba(10,16,32,.55);
+      color: var(--text);
+      outline: none;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    input[type="number"]:focus{
+      border-color: rgba(124,92,255,.65);
+      box-shadow: 0 0 0 4px rgba(124,92,255,.15);
+    }
+
+    .row{
+      display:flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items:center;
+    }
+
+    .btn{
+      appearance:none;
+      border: 1px solid var(--stroke2);
+      color: var(--text);
+      background: rgba(255,255,255,.04);
+      padding: 8px 10px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform .06s ease, background .18s ease, border-color .18s ease;
+      font-size: 12px;
+      line-height: 1;
+    }
+    .btn:hover{ background: rgba(255,255,255,.07); border-color: rgba(124,92,255,.55); }
+    .btn:active{ transform: translateY(1px); }
+    .btn.primary{
+      border-color: rgba(124,92,255,.55);
+      background: linear-gradient(180deg, rgba(124,92,255,.32), rgba(124,92,255,.16));
+    }
+
+    .small{
+      color: var(--muted2);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .hint{
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(53,208,255,.25);
+      background: rgba(53,208,255,.06);
+      color: rgba(231,236,255,.92);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .error{
+      display:none;
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,92,138,.35);
+      background: rgba(255,92,138,.08);
+      color: rgba(255,231,238,.95);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    table{
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid var(--stroke);
+      background: rgba(10,16,32,.35);
+    }
+    thead th{
+      text-align: left;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 650;
+      background: rgba(255,255,255,.04);
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--stroke);
+    }
+    tbody td{
+      padding: 10px 10px;
+      font-family: var(--mono);
+      font-size: 13px;
+      border-bottom: 1px solid rgba(37,50,85,.7);
+    }
+    tbody tr:last-child td{ border-bottom: none; }
+
+    .method{
+      font-family: var(--sans);
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .delta{
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    .delta.good{ color: var(--good); }
+    .delta.bad{ color: var(--bad); }
+    .delta.neutral{ color: var(--muted); }
+
+    .meta{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .pill{
+      border-radius: 14px;
+      border: 1px solid var(--stroke);
+      padding: 10px;
+      background: rgba(255,255,255,.03);
+    }
+    .pill .k{
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .pill .v{
+      font-family: var(--mono);
+      font-size: 13px;
+      color: inherit; /* allow .delta.good/.bad to override */
+    }
+
+    .chartWrap{
+      display:grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 10px;
+    }
+    canvas{
+      width:100%;
+      height: 340px;
+      border-radius: 14px;
+      border: 1px solid var(--stroke);
+      background: rgba(10,16,32,.35);
+    }
+
+    .legend{
+      display:flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      align-items:center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot{
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display:inline-block;
+      margin-right: 8px;
+      vertical-align: -1px;
+    }
+
+    .footer{
+      margin-top: 14px;
+      color: var(--muted2);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    code{ font-family: var(--mono); color: rgba(231,236,255,.95); }
+    a{ color: rgba(53,208,255,.95); text-decoration: none; }
+    a:hover{ text-decoration: underline; }
+
+    .spin{ display:inline-block; width: 14px; height: 14px; border-radius: 999px; border: 2px solid rgba(255,255,255,.2); border-top-color: rgba(53,208,255,.95); animation: rot .9s linear infinite; vertical-align:-2px; }
+    @keyframes rot{ to{ transform: rotate(360deg);} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">
+        <h1>P(X &gt; Y) для двух Beta — сравнение методов</h1>
+        <div class="subtitle">
+          Сравниваем текущий расчёт <b>Monte Carlo 10K</b>, компромисс <b>Monte Carlo 1K</b> и предлагаемый O(1) подход через <b>нормальную аппроксимацию</b> для разности средних.
+          Внизу — визуализация двух beta-распределений (нормированная плотность, max=1).
+        </div>
+      </div>
+      <div class="badge">jStat via CDN · 1 файл · тёмная тема</div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Параметры Beta(a, b)</h2>
+        <div class="inputs">
+          <label>
+            a1 — успехи (skin 1)
+            <input id="a1" type="number" min="0.0001" step="1" value="5" inputmode="numeric" />
+          </label>
+          <label>
+            b1 — неудачи (skin 1)
+            <input id="b1" type="number" min="0.0001" step="1" value="95" inputmode="numeric" />
+          </label>
+          <label>
+            a2 — успехи (skin 2)
+            <input id="a2" type="number" min="0.0001" step="1" value="3" inputmode="numeric" />
+          </label>
+          <label>
+            b2 — неудачи (skin 2)
+            <input id="b2" type="number" min="0.0001" step="1" value="97" inputmode="numeric" />
+          </label>
+        </div>
+
+        <div class="row" style="margin-bottom:10px;">
+          <button class="btn" data-preset="low">Мало данных</button>
+          <button class="btn" data-preset="mid">Средне</button>
+          <button class="btn" data-preset="high">Много данных</button>
+          <button class="btn" data-preset="same">Одинаковые</button>
+          <button class="btn" data-preset="leader">Явный лидер</button>
+        </div>
+
+        <div class="row" style="justify-content: space-between;">
+          <button id="recalcMc" class="btn primary">Пересчитать Monte Carlo</button>
+          <div id="mcStatus" class="small"></div>
+        </div>
+
+        <div id="err" class="error"></div>
+
+        <div class="hint">
+          <b>Автопересчёт</b>: при изменении любого input пересчитываются все 3 метода (MC будет давать разные числа из-за случайности).
+          Кнопка нужна, чтобы перезапустить Monte Carlo на тех же параметрах без изменения input.
+        </div>
+
+        <div class="meta">
+          <div class="pill">
+            <div class="k">Skin 1: mean / std</div>
+            <div class="v" id="stats1">—</div>
+          </div>
+          <div class="pill">
+            <div class="k">Skin 2: mean / std</div>
+            <div class="v" id="stats2">—</div>
+          </div>
+        </div>
+
+        <div class="footer">
+          Формулы:
+          <div>mean: <code>μ = a/(a+b)</code>, var: <code>ab/((a+b)^2 (a+b+1))</code>, нормальная аппроксимация: <code>P(X&gt;Y)≈Φ((μ1-μ2)/√(var1+var2))</code>.</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Результаты</h2>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52%">Метод</th>
+              <th style="width:24%">P(X&gt;Y)</th>
+              <th style="width:24%">Время, мс</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="method">Monte Carlo (10K) · эталон</td>
+              <td id="p10k">—</td>
+              <td id="t10k">—</td>
+            </tr>
+            <tr>
+              <td class="method">Monte Carlo (1K)</td>
+              <td id="p1k">—</td>
+              <td id="t1k">—</td>
+            </tr>
+            <tr>
+              <td class="method">Normal approx (O(1))</td>
+              <td id="pnorm">—</td>
+              <td id="tnorm">—</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="meta" style="margin-top:12px;">
+          <div class="pill">
+            <div class="k">Δ(MC 1K − MC 10K)</div>
+            <div id="d1k" class="v delta neutral">—</div>
+          </div>
+          <div class="pill">
+            <div class="k">Δ(Normal − MC 10K)</div>
+            <div id="dnorm" class="v delta neutral">—</div>
+          </div>
+        </div>
+
+        <div style="height:12px"></div>
+
+        <div class="chartWrap">
+          <div class="legend">
+            <span><span class="dot" style="background: var(--accent2)"></span>Skin 1 · Beta(a1,b1)</span>
+            <span><span class="dot" style="background: var(--accent)"></span>Skin 2 · Beta(a2,b2)</span>
+            <span class="small">(плотность нормирована: max = 1, чтобы не было переполнений на больших a/b)</span>
+          </div>
+          <canvas id="chart" width="1000" height="520"></canvas>
+          <div class="small">
+            Подсказка: на больших объёмах данных кривые становятся узкими; график показывает форму, а не абсолютную высоту.
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+<script>
+  // ---------- math / formatting ----------
+  function fmtP(x){
+    if (!Number.isFinite(x)) return '—';
+    if (x === 0) return '0';
+    if (x === 1) return '1';
+    // show 6 decimals but trim
+    const s = x.toFixed(6);
+    return s.replace(/0+$/,'').replace(/\.$/,'');
+  }
+  function fmtMs(x){
+    if (!Number.isFinite(x)) return '—';
+    if (x < 0.1) return x.toFixed(3);
+    if (x < 1) return x.toFixed(2);
+    if (x < 10) return x.toFixed(1);
+    return Math.round(x).toString();
+  }
+  function fmtDelta(d){
+    if (!Number.isFinite(d)) return {text:'—', cls:'neutral'};
+    if (Math.abs(d) < 1e-12) return {text:'0', cls:'neutral'};
+    const sign = d > 0 ? '+' : '';
+    const s = sign + d.toFixed(6).replace(/0+$/,'').replace(/\.$/,'');
+    const cls = d > 0 ? 'good' : 'bad';
+    return {text:s, cls};
+  }
+  function clamp01(x){
+    if (!Number.isFinite(x)) return NaN;
+    return Math.max(0, Math.min(1, x));
+  }
+
+  function betaMean(a,b){ return a/(a+b); }
+  function betaVar(a,b){ return (a*b)/(((a+b)**2)*(a+b+1)); }
+
+  function normalApprox(a1,b1,a2,b2){
+    const mu1 = betaMean(a1,b1);
+    const mu2 = betaMean(a2,b2);
+    const var1 = betaVar(a1,b1);
+    const var2 = betaVar(a2,b2);
+    const diff = mu1 - mu2;
+    const stdDev = Math.sqrt(var1 + var2);
+    if (stdDev === 0) return diff > 0 ? 1 : (diff < 0 ? 0 : 0.5);
+    return clamp01(jStat.normal.cdf(diff / stdDev, 0, 1));
+  }
+
+  function monteCarlo(a1,b1,a2,b2,iterations){
+    let wins = 0;
+    for (let i=0;i<iterations;i++){
+      const x = jStat.beta.sample(a1,b1);
+      const y = jStat.beta.sample(a2,b2);
+      if (x > y) wins++;
+    }
+    return wins/iterations;
+  }
+
+  // Numerically-stable *shape* for Beta density using log-pdf.
+  // We normalize by subtracting max logpdf => max becomes 1.
+  function betaLogPdf(x,a,b){
+    if (x<=0 || x>=1) return -Infinity;
+    // log( x^(a-1) (1-x)^(b-1) / B(a,b) )
+    return (a-1)*Math.log(x) + (b-1)*Math.log(1-x) - (jStat.gammaln(a) + jStat.gammaln(b) - jStat.gammaln(a+b));
+  }
+
+  // ---------- DOM ----------
+  const el = (id) => document.getElementById(id);
+  const a1El = el('a1');
+  const b1El = el('b1');
+  const a2El = el('a2');
+  const b2El = el('b2');
+
+  const errEl = el('err');
+  const stats1El = el('stats1');
+  const stats2El = el('stats2');
+
+  const p10kEl = el('p10k');
+  const t10kEl = el('t10k');
+  const p1kEl = el('p1k');
+  const t1kEl = el('t1k');
+  const pnormEl = el('pnorm');
+  const tnormEl = el('tnorm');
+  const d1kEl = el('d1k');
+  const dnormEl = el('dnorm');
+  const mcStatusEl = el('mcStatus');
+
+  const canvas = el('chart');
+  const ctx = canvas.getContext('2d');
+
+  const presets = {
+    low:    {a1:5, b1:95, a2:3, b2:97},
+    mid:    {a1:500, b1:9500, a2:480, b2:9520},
+    high:   {a1:50000, b1:950000, a2:49000, b2:951000},
+    same:   {a1:100, b1:900, a2:100, b2:900},
+    leader: {a1:200, b1:800, a2:50, b2:950},
+  };
+
+  function setInputs(p){
+    a1El.value = p.a1;
+    b1El.value = p.b1;
+    a2El.value = p.a2;
+    b2El.value = p.b2;
+  }
+
+  function getParams(){
+    const a1 = Number(a1El.value);
+    const b1 = Number(b1El.value);
+    const a2 = Number(a2El.value);
+    const b2 = Number(b2El.value);
+    return {a1,b1,a2,b2};
+  }
+
+  function validateParams(p){
+    const ok = [p.a1,p.b1,p.a2,p.b2].every(v => Number.isFinite(v) && v > 0);
+    if (!ok) return 'Параметры Beta должны быть > 0 (a1, b1, a2, b2).';
+    // Soft guard against absurdly huge values that could freeze MC.
+    const sum1 = p.a1+p.b1;
+    const sum2 = p.a2+p.b2;
+    if (sum1 > 5e7 || sum2 > 5e7){
+      return 'Слишком большие параметры (a+b > 50,000,000). Это может заморозить вкладку при Monte Carlo.';
+    }
+    return null;
+  }
+
+  // ---------- chart ----------
+  function drawChart(p){
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+
+    // padding for axes
+    const padL=54, padR=18, padT=18, padB=38;
+    const x0=padL, y0=padT, x1=W-padR, y1=H-padB;
+
+    // background grid
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(10,16,32,.15)';
+    ctx.fillRect(0,0,W,H);
+
+    ctx.strokeStyle = 'rgba(37,50,85,.75)';
+    ctx.lineWidth = 1;
+
+    const gridX = 10;
+    const gridY = 6;
+    for (let i=0;i<=gridX;i++){
+      const x = x0 + (x1-x0)*i/gridX;
+      ctx.beginPath();
+      ctx.moveTo(x,y0);
+      ctx.lineTo(x,y1);
+      ctx.stroke();
+    }
+    for (let j=0;j<=gridY;j++){
+      const y = y0 + (y1-y0)*j/gridY;
+      ctx.beginPath();
+      ctx.moveTo(x0,y);
+      ctx.lineTo(x1,y);
+      ctx.stroke();
+    }
+
+    // axes
+    ctx.strokeStyle = 'rgba(231,236,255,.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x0,y1);
+    ctx.lineTo(x1,y1);
+    ctx.moveTo(x0,y1);
+    ctx.lineTo(x0,y0);
+    ctx.stroke();
+
+    // labels
+    ctx.fillStyle = 'rgba(168,178,218,.9)';
+    ctx.font = '12px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+
+    // x-axis ticks
+    for (let i=0;i<=5;i++){
+      const t = i/5;
+      const x = x0 + (x1-x0)*t;
+      ctx.fillText(t.toFixed(1), x-10, y1+22);
+    }
+    ctx.fillText('x (CR)', x1-52, y1+22);
+
+    // compute logpdf arrays
+    const N = 420;
+    const xs = new Array(N);
+    const lp1 = new Array(N);
+    const lp2 = new Array(N);
+
+    let max1=-Infinity, max2=-Infinity;
+    for (let i=0;i<N;i++){
+      const x = (i+0.5)/N; // avoid 0 and 1
+      xs[i]=x;
+      const l1 = betaLogPdf(x, p.a1, p.b1);
+      const l2 = betaLogPdf(x, p.a2, p.b2);
+      lp1[i]=l1; lp2[i]=l2;
+      if (l1>max1) max1=l1;
+      if (l2>max2) max2=l2;
+    }
+
+    // normalize to [0..1] (max=1)
+    const y1n = lp1.map(v => (v===-Infinity?0:Math.exp(v-max1)));
+    const y2n = lp2.map(v => (v===-Infinity?0:Math.exp(v-max2)));
+
+    // draw fill+line helper
+    function drawCurve(yArr, stroke, fill){
+      ctx.save();
+      ctx.beginPath();
+      for (let i=0;i<N;i++){
+        const x = x0 + (x1-x0)*xs[i];
+        const y = y1 - (y1-y0)*yArr[i];
+        if (i===0) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+      }
+      // fill under
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x0, y1);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+
+      // stroke line
+      ctx.beginPath();
+      for (let i=0;i<N;i++){
+        const x = x0 + (x1-x0)*xs[i];
+        const y = y1 - (y1-y0)*yArr[i];
+        if (i===0) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const accent2 = getComputedStyle(document.documentElement).getPropertyValue('--accent2').trim();
+    const accent  = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+
+    drawCurve(y1n, accent2, 'rgba(53,208,255,.10)');
+    drawCurve(y2n, accent,  'rgba(124,92,255,.12)');
+
+    // mean markers
+    const m1 = betaMean(p.a1,p.b1);
+    const m2 = betaMean(p.a2,p.b2);
+    function drawMean(x, color){
+      const px = x0 + (x1-x0)*x;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6,6]);
+      ctx.beginPath();
+      ctx.moveTo(px, y0);
+      ctx.lineTo(px, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(px, y1, 4, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+    }
+    drawMean(m1, accent2);
+    drawMean(m2, accent);
+
+    ctx.restore();
+  }
+
+  // ---------- compute / render ----------
+  let debounceTimer = null;
+  let mcBusy = false;
+  let pendingMc = false;
+
+  function setError(msg){
+    if (!msg){
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    } else {
+      errEl.style.display = 'block';
+      errEl.textContent = msg;
+    }
+  }
+
+  function renderStats(p){
+    const mu1 = betaMean(p.a1,p.b1);
+    const mu2 = betaMean(p.a2,p.b2);
+    const sd1 = Math.sqrt(betaVar(p.a1,p.b1));
+    const sd2 = Math.sqrt(betaVar(p.a2,p.b2));
+    stats1El.textContent = `${fmtP(mu1)} / ${fmtP(sd1)}`;
+    stats2El.textContent = `${fmtP(mu2)} / ${fmtP(sd2)}`;
+  }
+
+  function computeNormal(p){
+    const t0 = performance.now();
+    const pn = normalApprox(p.a1,p.b1,p.a2,p.b2);
+    const t1 = performance.now();
+    return {p: pn, ms: t1-t0};
+  }
+
+  function computeMonteCarlo(p, iters){
+    const t0 = performance.now();
+    const pmc = monteCarlo(p.a1,p.b1,p.a2,p.b2,iters);
+    const t1 = performance.now();
+    return {p: pmc, ms: t1-t0};
+  }
+
+  function paintDelta(cell, d){
+    const {text, cls} = fmtDelta(d);
+    cell.textContent = text;
+    cell.classList.remove('good','bad','neutral');
+    cell.classList.add(cls);
+  }
+
+  function setMcStatus(text, spinning=false){
+    mcStatusEl.innerHTML = spinning ? `<span class="spin"></span> ${text}` : text;
+  }
+
+  async function recalcAll({forceMc=false}={}){
+    const p = getParams();
+    const msg = validateParams(p);
+    setError(msg);
+    if (msg) return;
+
+    renderStats(p);
+    drawChart(p);
+
+    // Normal approx always fast.
+    const n = computeNormal(p);
+    pnormEl.textContent = fmtP(n.p);
+    tnormEl.textContent = fmtMs(n.ms);
+
+    // If MC is running, queue one more recalculation (keep latest inputs).
+    if (mcBusy) {
+      pendingMc = true;
+      setMcStatus('MC в очереди…');
+      return;
+    }
+
+    mcBusy = true;
+    pendingMc = false;
+    setMcStatus('считаю MC 10K + 1K…', true);
+
+    // let UI breathe
+    await new Promise(r => setTimeout(r, 0));
+
+    const mc10 = computeMonteCarlo(p, 10000);
+    p10kEl.textContent = fmtP(mc10.p);
+    t10kEl.textContent = fmtMs(mc10.ms);
+
+    // small yield
+    await new Promise(r => setTimeout(r, 0));
+
+    const mc1 = computeMonteCarlo(p, 1000);
+    p1kEl.textContent = fmtP(mc1.p);
+    t1kEl.textContent = fmtMs(mc1.ms);
+
+    // deltas vs 10k
+    paintDelta(d1kEl, mc1.p - mc10.p);
+    paintDelta(dnormEl, n.p - mc10.p);
+
+    setMcStatus('готово');
+    mcBusy = false;
+    if (pendingMc) {
+      pendingMc = false;
+      setTimeout(() => recalcAll({forceMc:true}), 0);
+    }
+  }
+
+  function scheduleRecalc(){
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => recalcAll(), 220);
+  }
+
+  // ---------- events ----------
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = presets[btn.dataset.preset];
+      setInputs(p);
+      recalcAll({forceMc:true});
+    });
+  });
+
+  [a1El,b1El,a2El,b2El].forEach(inp => {
+    inp.addEventListener('input', scheduleRecalc);
+    inp.addEventListener('change', scheduleRecalc);
+  });
+
+  el('recalcMc').addEventListener('click', () => recalcAll({forceMc:true}));
+
+  // init
+  recalcAll({forceMc:true});
+</script>
+</body>
+</html>
