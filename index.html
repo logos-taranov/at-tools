@@ -316,20 +316,20 @@
         <h2>Параметры Beta(a, b)</h2>
         <div class="inputs">
           <label>
-            a1 — успехи (skin 1)
-            <input id="a1" type="number" min="0.0001" step="1" value="5" inputmode="numeric" />
+            n1 — попытки (skin 1)
+            <input id="n1" type="number" min="1" step="1" value="100" inputmode="numeric" />
           </label>
           <label>
-            b1 — неудачи (skin 1)
-            <input id="b1" type="number" min="0.0001" step="1" value="95" inputmode="numeric" />
+            s1 — успехи (skin 1)
+            <input id="s1" type="number" min="0" step="1" value="5" inputmode="numeric" />
           </label>
           <label>
-            a2 — успехи (skin 2)
-            <input id="a2" type="number" min="0.0001" step="1" value="3" inputmode="numeric" />
+            n2 — попытки (skin 2)
+            <input id="n2" type="number" min="1" step="1" value="100" inputmode="numeric" />
           </label>
           <label>
-            b2 — неудачи (skin 2)
-            <input id="b2" type="number" min="0.0001" step="1" value="97" inputmode="numeric" />
+            s2 — успехи (skin 2)
+            <input id="s2" type="number" min="0" step="1" value="3" inputmode="numeric" />
           </label>
         </div>
 
@@ -414,8 +414,8 @@
 
         <div class="chartWrap">
           <div class="legend">
-            <span><span class="dot" style="background: var(--accent2)"></span>Skin 1 · Beta(a1,b1)</span>
-            <span><span class="dot" style="background: var(--accent)"></span>Skin 2 · Beta(a2,b2)</span>
+            <span><span class="dot" style="background: var(--accent2)"></span>Skin 1 · Beta(s1, n1−s1)</span>
+            <span><span class="dot" style="background: var(--accent)"></span>Skin 2 · Beta(s2, n2−s2)</span>
             <span class="small">(плотность нормирована: max = 1, чтобы не было переполнений на больших a/b)</span>
           </div>
           <canvas id="chart" width="1000" height="520"></canvas>
@@ -491,10 +491,10 @@
 
   // ---------- DOM ----------
   const el = (id) => document.getElementById(id);
-  const a1El = el('a1');
-  const b1El = el('b1');
-  const a2El = el('a2');
-  const b2El = el('b2');
+  const n1El = el('n1');
+  const s1El = el('s1');
+  const n2El = el('n2');
+  const s2El = el('s2');
 
   const errEl = el('err');
   const stats1El = el('stats1');
@@ -513,32 +513,44 @@
   const canvas = el('chart');
   const ctx = canvas.getContext('2d');
 
+  // Presets now use n (trials) and s (successes)
   const presets = {
-    low:    {a1:5, b1:95, a2:3, b2:97},
-    mid:    {a1:500, b1:9500, a2:480, b2:9520},
-    high:   {a1:50000, b1:950000, a2:49000, b2:951000},
-    same:   {a1:100, b1:900, a2:100, b2:900},
-    leader: {a1:200, b1:800, a2:50, b2:950},
+    low:    {n1:100, s1:5, n2:100, s2:3},
+    mid:    {n1:10000, s1:500, n2:10000, s2:480},
+    high:   {n1:1000000, s1:50000, n2:1000000, s2:49000},
+    same:   {n1:1000, s1:100, n2:1000, s2:100},
+    leader: {n1:1000, s1:200, n2:1000, s2:50},
   };
 
   function setInputs(p){
-    a1El.value = p.a1;
-    b1El.value = p.b1;
-    a2El.value = p.a2;
-    b2El.value = p.b2;
+    n1El.value = p.n1;
+    s1El.value = p.s1;
+    n2El.value = p.n2;
+    s2El.value = p.s2;
   }
 
   function getParams(){
-    const a1 = Number(a1El.value);
-    const b1 = Number(b1El.value);
-    const a2 = Number(a2El.value);
-    const b2 = Number(b2El.value);
+    const n1 = Number(n1El.value);
+    const s1 = Number(s1El.value);
+    const n2 = Number(n2El.value);
+    const s2 = Number(s2El.value);
+    // Convert: a = successes, b = failures = trials - successes
+    const a1 = s1;
+    const b1 = n1 - s1;
+    const a2 = s2;
+    const b2 = n2 - s2;
     return {a1,b1,a2,b2};
   }
 
   function validateParams(p){
+    const n1 = Number(n1El.value), s1 = Number(s1El.value);
+    const n2 = Number(n2El.value), s2 = Number(s2El.value);
+    if ([n1,s1,n2,s2].some(v => !Number.isFinite(v))) return 'Все поля должны быть числами.';
+    if (n1 < 1 || n2 < 1) return 'Попытки должны быть ≥ 1.';
+    if (s1 < 0 || s2 < 0) return 'Успехи должны быть ≥ 0.';
+    if (s1 >= n1 || s2 >= n2) return 'Успехи должны быть < попыток.';
     const ok = [p.a1,p.b1,p.a2,p.b2].every(v => Number.isFinite(v) && v > 0);
-    if (!ok) return 'Параметры Beta должны быть > 0 (a1, b1, a2, b2).';
+    if (!ok) return 'Параметры Beta должны быть > 0.';
     // Soft guard against absurdly huge values that could freeze MC.
     const sum1 = p.a1+p.b1;
     const sum2 = p.a2+p.b2;
@@ -804,7 +816,7 @@
     });
   });
 
-  [a1El,b1El,a2El,b2El].forEach(inp => {
+  [n1El,s1El,n2El,s2El].forEach(inp => {
     inp.addEventListener('input', scheduleRecalc);
     inp.addEventListener('change', scheduleRecalc);
   });
